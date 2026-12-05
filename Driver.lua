@@ -177,38 +177,24 @@ table.insert(Private.LoginFnQueue, function()
 	end)
 
 	function frame:ToggleGlow(show)
-		if not EssencesSaved.Settings.ShowGlow then
-			glow:Hide()
+		show = show and EssencesSaved.Settings.ShowGlow
+		local useBorder = EssencesSaved.Settings.EssenceBurstIndicator == Private.Enum.EssenceBurstIndicator.Border
 
-			for i = 1, 6 do
-				self:GetStatusBarAtIndex(i).Border
-					:SetBackdropBorderColor(normalBorderR, normalBorderG, normalBorderB, normalBorderA)
-			end
+		glow:SetShown(show and not useBorder)
 
-			return
+		local r, g, b, a = normalBorderR, normalBorderG, normalBorderB, normalBorderA
+
+		if show and useBorder then
+			r, g, b, a =
+				self.colorEssenceBurstBorder.r,
+				self.colorEssenceBurstBorder.g,
+				self.colorEssenceBurstBorder.b,
+				self.colorEssenceBurstBorder.a
 		end
 
-		if EssencesSaved.Settings.EssenceBurstIndicator == Private.Enum.EssenceBurstIndicator.Border then
-			glow:Hide()
-
-			local r, g, b, a = normalBorderR, normalBorderG, normalBorderB, normalBorderA
-
-			if show then
-				r, g, b, a =
-					self.colorEssenceBurstBorder.r,
-					self.colorEssenceBurstBorder.g,
-					self.colorEssenceBurstBorder.b,
-					self.colorEssenceBurstBorder.a
-			end
-
-			for i = 1, 6 do
-				self:GetStatusBarAtIndex(i).Border:SetBackdropBorderColor(r, g, b, a)
-			end
-
-			return
+		for i = 1, 6 do
+			self:GetStatusBarAtIndex(i).Border:SetBackdropBorderColor(r, g, b, a)
 		end
-
-		glow:SetShown(show)
 	end
 
 	function frame:UpdateBarColors(currentPower)
@@ -379,7 +365,7 @@ table.insert(Private.LoginFnQueue, function()
 	local function RegisterEvents()
 		local tracksEssenceBursts = EssencesSaved.Settings.ShowGlow
 			or EssencesSaved.Settings.ShowCantCastOpacity
-			or (EssencesSaved.Settings.UseColors and frame.specId ~= presSpecId)
+			or EssencesSaved.Settings.UseColors
 
 		if tracksEssenceBursts then
 			frame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
@@ -388,7 +374,12 @@ table.insert(Private.LoginFnQueue, function()
 		else
 			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-			frame.hasEssenceBurst = false
+
+			if frame.hasEssenceBurst then
+				frame.hasEssenceBurst = false
+				frame:ToggleGlow(false)
+				frame:UpdateBarColors(frame:GetCurrentPower())
+			end
 		end
 
 		if
@@ -410,6 +401,7 @@ table.insert(Private.LoginFnQueue, function()
 			or key == Private.Settings.Keys.ShowRecharging
 		then
 			RegisterEvents()
+			frame:ToggleGlow(frame.hasEssenceBurst)
 			frame:UpdateBarColors(frame:GetCurrentPower())
 		elseif key == Private.Settings.Keys.EssenceBurstBorderColor then
 			frame.colorEssenceBurstBorder = HexStringToTable(value)
