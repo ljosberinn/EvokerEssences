@@ -7,6 +7,7 @@ table.insert(Private.LoginFnQueue, function()
 
 	local devaSpecId = 1467
 	local presSpecId = 1468
+	local augSpecId = 1473
 	local normalBorderR, normalBorderG, normalBorderB, normalBorderA = 0.1, 0.1, 0.1, 1
 
 	local parentFrame = EssentialCooldownViewer
@@ -29,7 +30,7 @@ table.insert(Private.LoginFnQueue, function()
 
 	frame.imminentDestructionStacks = 0
 	frame.specId = 0
-	frame.availableEssenceBursts = 0
+	frame.hasEssenceBurst = false
 	frame.lastImminentDestructionStart = 0
 
 	---@param hex string
@@ -50,18 +51,25 @@ table.insert(Private.LoginFnQueue, function()
 	frame.colorNearlyCap = HexStringToTable(EssencesSaved.Settings.NearlyCapColor)
 	frame.colorEssenceBurstBorder = HexStringToTable(EssencesSaved.Settings.EssenceBurstBorderColor)
 
-	function frame:IsSpender(spellId)
-		return spellId == 356995 -- disintegrate
-			or spellId == 357211 -- pyre
-			or spellId == 364343 -- echo
-			or spellId == 395160 -- eruption
-	end
+	local spenderSpellIdsBySpec = {
+		[devaSpecId] = {
+			[356995] = true, -- disintegrate
+			[357211] = true, -- pyre
+		},
+		[presSpecId] = {
+			[364343] = true, -- echo
+			[356995] = true, -- disintegrate
+			[355913] = true, -- emerald blossom
+		},
+		[augSpecId] = {
+			[395160] = true, -- eruption
+		},
+	}
 
-	function frame:IsEssenceBurst(spellId)
-		return spellId == 359618 -- deva essence burst
-			or spellId == 361519 -- explain this
-			or spellId == 369299 -- pres essence burst
-			or spellId == 392268 -- aug essence burst
+	function frame:IsSpender(spellId)
+		local spenderSpellIds = spenderSpellIdsBySpec[self.specId]
+
+		return spenderSpellIds ~= nil and spenderSpellIds[spellId] == true
 	end
 
 	function frame:GetCurrentPower()
@@ -225,12 +233,12 @@ table.insert(Private.LoginFnQueue, function()
 			elseif currentPower >= maxPower - 1 then
 				r, g, b, a = self.colorNearlyCap.r, self.colorNearlyCap.g, self.colorNearlyCap.b, self.colorNearlyCap.a
 			elseif currentPower < spenderCost then
-				a = self.availableEssenceBursts > 0 and 1 or 0.5
+				a = self.hasEssenceBurst and 1 or 0.5
 			end
 		end
 
 		if (EssencesSaved.Settings.ShowCantCastOpacity or EssencesSaved.Settings.UseColors) and currentPower < spenderCost then
-			a = self.availableEssenceBursts > 0 and 1 or 0.5
+			a = self.hasEssenceBurst and 1 or 0.5
 		end
 
 		for i = 1, 6 do
@@ -351,21 +359,21 @@ table.insert(Private.LoginFnQueue, function()
 		self:Show()
 	end
 
-	function frame:CountActiveEssenceBursts()
-		local active = 0
+	function frame:UpdateEssenceBurst()
+		local hasEssenceBurst = false
 
-
-		for spellID, overlays in pairs(SpellActivationOverlayFrame.overlaysInUse) do
-			if self:IsEssenceBurst(spellID) then
-				for _, overlay in pairs(overlays) do
-					if overlay:IsShown() then
-						active = active + 1
-					end
-				end
+		for spellId in pairs(spenderSpellIdsBySpec[self.specId] or {}) do
+			if C_SpellActivationOverlay.IsSpellOverlayed(spellId) then
+				hasEssenceBurst = true
+				break
 			end
 		end
 
-		return active
+		if self.hasEssenceBurst ~= hasEssenceBurst then
+			self.hasEssenceBurst = hasEssenceBurst
+			self:ToggleGlow(hasEssenceBurst)
+			self:UpdateBarColors(self:GetCurrentPower())
+		end
 	end
 
 	local function RegisterEvents()
@@ -373,24 +381,14 @@ table.insert(Private.LoginFnQueue, function()
 			or EssencesSaved.Settings.ShowCantCastOpacity
 			or (EssencesSaved.Settings.UseColors and frame.specId ~= presSpecId)
 
-		if tracksEssenceBursts and not C_CVar.GetCVarBool("displaySpellActivationOverlays") then
-			print(
-				string.format(
-					"[%s] unable to show essence burst highlights as the cvar '%s' is disabled. Run '/console %s 1' to enable, then /reload.",
-					addonName, "displaySpellActivationOverlays", "displaySpellActivationOverlays"
-				)
-			)
-
-			tracksEssenceBursts = false
-		end
-
 		if tracksEssenceBursts then
-			frame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-			frame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+			frame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+			frame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+			frame:UpdateEssenceBurst()
 		else
-			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-			frame.availableEssenceBursts = 0
+			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+			frame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+			frame.hasEssenceBurst = false
 		end
 
 		if
@@ -415,7 +413,7 @@ table.insert(Private.LoginFnQueue, function()
 			frame:UpdateBarColors(frame:GetCurrentPower())
 		elseif key == Private.Settings.Keys.EssenceBurstBorderColor then
 			frame.colorEssenceBurstBorder = HexStringToTable(value)
-			frame:ToggleGlow(frame.availableEssenceBursts > 0)
+			frame:ToggleGlow(frame.hasEssenceBurst)
 		elseif key == Private.Settings.Keys.BaseColor then
 			frame.colorBase = HexStringToTable(value)
 			frame:UpdateBarColors(frame:GetCurrentPower())
@@ -502,19 +500,6 @@ table.insert(Private.LoginFnQueue, function()
 		self:SetValue(math.max(smooth, actual))
 	end
 
-	function frame:RecountEssencesAfterOverlayHide()
-		local nextEssenceBurstCount = self:CountActiveEssenceBursts()
-
-		if self.availableEssenceBursts ~= nextEssenceBurstCount then
-			self.availableEssenceBursts = nextEssenceBurstCount
-			self:ToggleGlow(nextEssenceBurstCount > 0)
-			self:UpdateBarColors(self:GetCurrentPower())
-		end
-	end
-
-	-- pay cost upfront of this event which fires a bunch for no reason
-	local RecountEssencesAfterOverlayHideClosure = GenerateClosure(frame.RecountEssencesAfterOverlayHide, frame)
-
 	function frame:OnEvent(event, ...)
 		if event == "UNIT_POWER_FREQUENT" then
 			local unit, powerType = ...
@@ -582,7 +567,7 @@ table.insert(Private.LoginFnQueue, function()
 
 				self:UpdateBarColors(self:GetCurrentPower())
 			elseif self:IsSpender(spellId) then
-				if self.availableEssenceBursts == 0 and self.imminentDestructionStacks > 0 then
+				if not self.hasEssenceBurst and self.imminentDestructionStacks > 0 then
 					local imminentDestructionDiff = GetTime() - self.lastImminentDestructionStart
 
 					if imminentDestructionDiff > 30 then
@@ -594,31 +579,8 @@ table.insert(Private.LoginFnQueue, function()
 					self:UpdateBarColors(self:GetCurrentPower())
 				end
 			end
-		elseif event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-			local spellId = ...
-
-			if not self:IsEssenceBurst(spellId) then
-				return
-			end
-
-			local nextEssenceBurstCount = self:CountActiveEssenceBursts()
-
-			if nextEssenceBurstCount > 0 and self.availableEssenceBursts ~= nextEssenceBurstCount then
-				self.availableEssenceBursts = nextEssenceBurstCount
-				self:ToggleGlow(true)
-				self:UpdateBarColors(self:GetCurrentPower())
-			end
-		elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-			local spellId = ...
-
-			-- this should only fire when resetting all spell overlay glows but fires at random times regardless
-			if spellId == nil then
-				self:RecountEssencesAfterOverlayHide()
-			elseif self:IsEssenceBurst(spellId) then
-				-- delay briefly as by the time this executes, the overlay is still animating out.
-				-- 0.2s is fast enough that you won't notice the delay
-				C_Timer.After(0.2, RecountEssencesAfterOverlayHideClosure)
-			end
+		elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+			self:UpdateEssenceBurst()
 		elseif event == "PLAYER_DEAD" then
 			if self.imminentDestructionStacks > 0 then
 				self.imminentDestructionStacks = 0

@@ -33,14 +33,13 @@
 ---@class EssencesParentFrame : Frame
 ---@field imminentDestructionStacks number
 ---@field specId number
----@field availableEssenceBursts number
+---@field hasEssenceBurst boolean
 ---@field lastImminentDestructionStart number
 ---@field colorBase EssencesColor
 ---@field colorCap EssencesColor
 ---@field colorNearlyCap EssencesColor
 ---@field colorEssenceBurstBorder EssencesColor
 ---@field IsSpender fun(self: EssencesParentFrame, spellId: number): boolean
----@field IsEssenceBurst fun(self: EssencesParentFrame, spellId: number): boolean
 ---@field GetCurrentPower fun(self: EssencesParentFrame): number
 ---@field GetMaxPower fun(self: EssencesParentFrame): number
 ---@field GetPartialPower fun(self: EssencesParentFrame): number
@@ -51,8 +50,7 @@
 ---@field UpdateBarColors fun(self: EssencesParentFrame, currentPower: number)
 ---@field GetStatusBarAtIndex fun(self: EssencesParentFrame, i: number): EssencesStatusBar
 ---@field Relayout fun(self: EssencesParentFrame)
----@field CountActiveEssenceBursts fun(self: EssencesParentFrame): number
----@field RecountEssencesAfterOverlayHide fun(self: EssencesParentFrame)
+---@field UpdateEssenceBurst fun(self: EssencesParentFrame)
 ---@field OnEvent fun(self: EssencesParentFrame, event: WowEvent, ...)
 ---@field GetRechargeRate fun(self: EssencesParentFrame): number
 
@@ -130,17 +128,3 @@
 
 ---@class ScriptRegion
 ---@field SetRoundLayoutToNearestPixel fun(self: ScriptRegion, enabled: boolean)
-
----@class SpellActivationOverlayMixin
----@field OnLoad fun(self: SpellActivationOverlayMixin)
----@field OnEvent fun(self: SpellActivationOverlayMixin, event: WowEvent, ...)
----@field ShowAllOverlays fun(self: SpellActivationOverlayMixin, spellID, texturePath, locationType, scale, r, g, b)
----@field ShowOverlay fun(self: SpellActivationOverlayMixin, spellID, texturePath, locationType, scale, r, g, b)
----@field GetOverlay fun(self: SpellActivationOverlayMixin, spellID, position)
----@field HideOverlays fun(self: SpellActivationOverlayMixin, spellID: number)
----@field HideAllOverlays fun(self: SpellActivationOverlayMixin)
----@field ReleaseOverlay fun(self: SpellActivationOverlayMixin, overlay)
----@field private overlaysInUse table
----@field private FramePool
-
-SpellActivationOverlayFrame = CreateFrame("Frame", "SpellActivationOverlayFrame", UIParent, "SpellActivationOverlayMixin")
