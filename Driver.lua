@@ -176,26 +176,43 @@ table.insert(Private.LoginFnQueue, function()
 		end
 	end)
 
-	function frame:ToggleGlow(show)
-		show = show and EssencesSaved.Settings.ShowGlow
-		local useBorder = EssencesSaved.Settings.EssenceBurstIndicator == Private.Enum.EssenceBurstIndicator.Border
+	do
+		local borderR, borderG, borderB, borderA = normalBorderR, normalBorderG, normalBorderB, normalBorderA
 
-		glow:SetShown(show and not useBorder)
+		function frame:ToggleGlow(show)
+			show = show and EssencesSaved.Settings.ShowGlow
+			local useBorder = EssencesSaved.Settings.EssenceBurstIndicator == Private.Enum.EssenceBurstIndicator.Border
 
-		local r, g, b, a = normalBorderR, normalBorderG, normalBorderB, normalBorderA
+			glow:SetShown(show and not useBorder)
 
-		if show and useBorder then
-			r, g, b, a =
-				self.colorEssenceBurstBorder.r,
-				self.colorEssenceBurstBorder.g,
-				self.colorEssenceBurstBorder.b,
-				self.colorEssenceBurstBorder.a
-		end
+			local r, g, b, a = normalBorderR, normalBorderG, normalBorderB, normalBorderA
 
-		for i = 1, 6 do
-			self:GetStatusBarAtIndex(i).Border:SetBackdropBorderColor(r, g, b, a)
+			if show and useBorder then
+				r, g, b, a =
+					self.colorEssenceBurstBorder.r,
+					self.colorEssenceBurstBorder.g,
+					self.colorEssenceBurstBorder.b,
+					self.colorEssenceBurstBorder.a
+			end
+
+			if r == borderR and g == borderG and b == borderB and a == borderA then
+				return
+			end
+
+			borderR, borderG, borderB, borderA = r, g, b, a
+
+			for i = 1, 6 do
+				self:GetStatusBarAtIndex(i).Border:SetBackdropBorderColor(r, g, b, a)
+			end
 		end
 	end
+
+	local settings = EssencesSaved.Settings
+	-- set whenever a setting changes, so the diffing below only has to compare game state
+	local colorsDirty = true
+	local layoutDirty = true
+	local paintedR, paintedG, paintedB, paintedA
+	local paintedRechargingIndex = 0
 
 	function frame:UpdateBarColors(currentPower)
 		local maxPower = self:GetMaxPower()
@@ -213,7 +230,7 @@ table.insert(Private.LoginFnQueue, function()
 
 		local r, g, b, a = self.colorBase.r, self.colorBase.g, self.colorBase.b, self.colorBase.a
 
-		if EssencesSaved.Settings.UseColors then
+		if settings.UseColors then
 			if currentPower == maxPower then
 				r, g, b, a = self.colorCap.r, self.colorCap.g, self.colorCap.b, self.colorCap.a
 			elseif currentPower >= maxPower - 1 then
@@ -223,27 +240,41 @@ table.insert(Private.LoginFnQueue, function()
 			end
 		end
 
-		if (EssencesSaved.Settings.ShowCantCastOpacity or EssencesSaved.Settings.UseColors) and currentPower < spenderCost then
+		if (settings.ShowCantCastOpacity or settings.UseColors) and currentPower < spenderCost then
 			a = self.hasEssenceBurst and 1 or 0.5
 		end
 
-		for i = 1, 6 do
-			local statusBar = self:GetStatusBarAtIndex(i)
-			local barR, barG, barB, barA = r, g, b, a
+		local rechargingIndex = settings.ShowRecharging and currentPower < maxPower and currentPower + 1 or 0
+		local repaintAll = colorsDirty or r ~= paintedR or g ~= paintedG or b ~= paintedB or a ~= paintedA
 
-			if EssencesSaved.Settings.ShowRecharging and i == currentPower + 1 and i <= maxPower then
-				local dark = 1 - EssencesSaved.Settings.RechargingDarkness
-				barR, barG, barB = r * dark, g * dark, b * dark
+		if not repaintAll and rechargingIndex == paintedRechargingIndex then
+			return
+		end
+
+		for i = 1, 6 do
+			if repaintAll or i == rechargingIndex or i == paintedRechargingIndex then
+				local dark = i == rechargingIndex and 1 - settings.RechargingDarkness or 1
+
+				self:GetStatusBarAtIndex(i):SetStatusBarColor(r * dark, g * dark, b * dark, a)
 			end
 
-			statusBar:SetStatusBarColor(barR, barG, barB, barA)
-			statusBar.Background:SetShown(EssencesSaved.Settings.ShowBackground)
+			if repaintAll then
+				local background = self:GetStatusBarAtIndex(i).Background
 
-			if EssencesSaved.Settings.ShowBackground then
-				local bright = EssencesSaved.Settings.BackgroundBrightness
-				statusBar.Background:SetVertexColor(r * bright, g * bright, b * bright, a)
+				if colorsDirty then
+					background:SetShown(settings.ShowBackground)
+				end
+
+				if settings.ShowBackground then
+					local bright = settings.BackgroundBrightness
+					background:SetVertexColor(r * bright, g * bright, b * bright, a)
+				end
 			end
 		end
+
+		colorsDirty = false
+		paintedR, paintedG, paintedB, paintedA = r, g, b, a
+		paintedRechargingIndex = rechargingIndex
 	end
 
 	function frame:GetStatusBarAtIndex(i)
@@ -286,6 +317,9 @@ table.insert(Private.LoginFnQueue, function()
 		return self[i]
 	end
 
+	local laidOutWidth = 0
+	local laidOutMaxPower = 0
+
 	function frame:Relayout()
 		local cdvWidth = parentFrame:GetWidth()
 
@@ -299,49 +333,41 @@ table.insert(Private.LoginFnQueue, function()
 			return
 		end
 
-		frame:SetSize(
-			math.max(EssencesSaved.Settings.MinWidth, cdvWidth),
-			EssencesSaved.Settings.BarHeight - 2
-		)
-		frame:ClearAllPoints()
-		frame:SetPoint(
-			"BOTTOM",
-			parentFrame,
-			"TOP",
-			EssencesSaved.Settings.OffsetX,
-			EssencesSaved.Settings.OffsetY
-		)
+		if layoutDirty or cdvWidth ~= laidOutWidth or maxPower ~= laidOutMaxPower then
+			layoutDirty = false
+			laidOutWidth = cdvWidth
+			laidOutMaxPower = maxPower
 
-		local widthToDistribute = math.floor(math.max(cdvWidth + 0.5, EssencesSaved.Settings.MinWidth))
-		local totalBarSpace = widthToDistribute - (maxPower - 1) * EssencesSaved.Settings.Gap
-		local individualBarWidth = math.floor(totalBarSpace / maxPower)
-		local extraPixels = totalBarSpace % maxPower
-		local currentPower = self:GetCurrentPower()
+			frame:SetSize(math.max(settings.MinWidth, cdvWidth), settings.BarHeight - 2)
+			frame:ClearAllPoints()
+			frame:SetPoint("BOTTOM", parentFrame, "TOP", settings.OffsetX, settings.OffsetY)
 
-		for i = 1, 6 do
-			local statusBar = self:GetStatusBarAtIndex(i)
+			local widthToDistribute = math.floor(math.max(cdvWidth + 0.5, settings.MinWidth))
+			local totalBarSpace = widthToDistribute - (maxPower - 1) * settings.Gap
+			local individualBarWidth = math.floor(totalBarSpace / maxPower)
+			local extraPixels = totalBarSpace % maxPower
 
-			if i > maxPower then
-				statusBar:Hide()
-			else
-				statusBar:ClearAllPoints()
+			for i = 1, 6 do
+				local statusBar = self:GetStatusBarAtIndex(i)
 
-				if i == 1 then
-					statusBar:SetPoint("LEFT", self, "LEFT", 0, 0)
+				if i > maxPower then
+					statusBar:Hide()
 				else
-					local previousStatusBar = self:GetStatusBarAtIndex(i - 1)
-					statusBar:SetPoint("LEFT", previousStatusBar, "RIGHT", EssencesSaved.Settings.Gap, 0)
-				end
+					statusBar:ClearAllPoints()
 
-				local width = individualBarWidth + (i <= extraPixels and 1 or 0)
-				statusBar:SetSize(width, EssencesSaved.Settings.BarHeight)
-				statusBar:SetMinMaxValues(0, 1)
-				statusBar:SetValue(i <= currentPower and 1 or 0)
-				statusBar:Show()
+					if i == 1 then
+						statusBar:SetPoint("LEFT", self, "LEFT", 0, 0)
+					else
+						statusBar:SetPoint("LEFT", self:GetStatusBarAtIndex(i - 1), "RIGHT", settings.Gap, 0)
+					end
+
+					statusBar:SetSize(individualBarWidth + (i <= extraPixels and 1 or 0), settings.BarHeight)
+					statusBar:Show()
+				end
 			end
 		end
 
-		self:UpdateBarColors(currentPower)
+		self:UpdatePower()
 		self:Show()
 	end
 
@@ -393,6 +419,9 @@ table.insert(Private.LoginFnQueue, function()
 	end
 
 	Private.EventRegistry:RegisterCallback(Private.Enum.Events.SETTING_CHANGED, function(self, key, value)
+		colorsDirty = true
+		layoutDirty = true
+
 		if
 			key == Private.Settings.Keys.ShowGlow
 			or key == Private.Settings.Keys.EssenceBurstIndicator
@@ -453,43 +482,109 @@ table.insert(Private.LoginFnQueue, function()
 		end
 	end, frame)
 
-	do
-		local rechargeRate = 0.2
-		local nextRechargeRateUpdate = 0
+	function frame:GetRechargeRate()
+		local info = C_Spell.GetSpellInfo(361227)
 
-		-- called from OnUpdate, so throttled
-		function frame:GetRechargeRate()
-			local now = GetTime()
-
-			if now < nextRechargeRateUpdate then
-				return rechargeRate
-			end
-
-			nextRechargeRateUpdate = now + 0.5
-			local info = C_Spell.GetSpellInfo(361227)
-			rechargeRate = info and 1 / (info.castTime / 2000) or 0.2
-
-			return rechargeRate
-		end
+		return info and 1 / (info.castTime / 2000) or 0.2
 	end
 
-	local prevPower = 0
-	local prevPartial = 0
+	do
+		local prevPower = 0
+		-- partial power resets to 0 shortly after spending although the recharge continues, so this holds
+		-- the progress made up to the last reset
+		local carriedProgress = 0
+		local immediate = Enum.StatusBarInterpolation.Immediate
+		local elapsedTime = Enum.StatusBarTimerDirection.ElapsedTime
+		local remainingTime = Enum.StatusBarTimerDirection.RemainingTime
 
-	---@param self StatusBar
-	---@param elapsed number
-	local function OnUpdate(self, elapsed)
-		local actual = frame:GetPartialPower()
+		-- Every bar is always driven by a timer, as SetValue on a bar with an active timer is undocumented:
+		-- an expired duration renders full when showing elapsed time and empty when showing remaining time.
+		local expiredDuration = C_DurationUtil.CreateDuration()
+		expiredDuration:SetTimeSpan(GetTime() - 1, GetTime())
 
-		if actual > prevPartial then
-			prevPartial = actual
-		else
-			actual = prevPartial
+		---@type table<number, number|nil> nil while recharging
+		local settledDirections = {}
+
+		local rechargeDuration = C_DurationUtil.CreateDuration()
+		local rechargeStart = 0
+		local rechargeRate = 0
+		---@type EssencesStatusBar|nil
+		local rechargingBar = nil
+		---@type FunctionContainer|nil
+		local rechargeTicker = nil
+
+		---@param now number
+		---@return number
+		local function GetDisplayedProgress(now)
+			return math.min(1, (now - rechargeStart) * rechargeRate)
 		end
 
-		local smooth = math.min(1, self:GetValue() + elapsed * frame:GetRechargeRate())
+		---@param progress number
+		---@param now number
+		local function StartRecharge(progress, now)
+			rechargeRate = frame:GetRechargeRate()
+			rechargeStart = now - progress / rechargeRate
+			rechargeDuration:SetTimeFromStart(rechargeStart, 1 / rechargeRate)
+			rechargingBar:SetTimerDuration(rechargeDuration, immediate, elapsedTime)
+		end
 
-		self:SetValue(math.max(smooth, actual))
+		-- The client animates the bar, this only corrects it once haste changes or the actual progress is
+		-- ahead, e.g. through talents increasing the recharge rate.
+		local function SyncRecharge()
+			local now = GetTime()
+			local displayed = GetDisplayedProgress(now)
+			local actual = math.min(1, carriedProgress + frame:GetPartialPower())
+
+			if actual > displayed + 0.005 or frame:GetRechargeRate() ~= rechargeRate then
+				StartRecharge(math.max(displayed, actual), now)
+			end
+		end
+
+		function frame:UpdatePower()
+			local currentPower = self:GetCurrentPower()
+			local maxPower = self:GetMaxPower()
+			local isSameRecharge = rechargeTicker ~= nil and currentPower <= prevPower
+
+			prevPower = currentPower
+
+			for i = 1, 6 do
+				local direction = nil
+
+				if i <= currentPower then
+					direction = elapsedTime
+				elseif i > currentPower + 1 or i > maxPower then
+					direction = remainingTime
+				end
+
+				if direction ~= nil and direction ~= settledDirections[i] then
+					self:GetStatusBarAtIndex(i):SetTimerDuration(expiredDuration, immediate, direction)
+				end
+
+				settledDirections[i] = direction
+			end
+
+			if currentPower < maxPower then
+				local now = GetTime()
+				local partial = self:GetPartialPower()
+				local displayed = isSameRecharge and GetDisplayedProgress(now) or 0
+
+				if partial == 0 or not isSameRecharge then
+					carriedProgress = displayed
+				end
+
+				rechargingBar = self:GetStatusBarAtIndex(currentPower + 1)
+				StartRecharge(math.min(1, math.max(displayed, carriedProgress + partial)), now)
+
+				if rechargeTicker == nil then
+					rechargeTicker = C_Timer.NewTicker(0.2, SyncRecharge)
+				end
+			elseif rechargeTicker ~= nil then
+				rechargeTicker:Cancel()
+				rechargeTicker = nil
+			end
+
+			self:UpdateBarColors(currentPower)
+		end
 	end
 
 	function frame:OnEvent(event, ...)
@@ -500,31 +595,7 @@ table.insert(Private.LoginFnQueue, function()
 				return
 			end
 
-			local currentPower = self:GetCurrentPower()
-			local maxPower = self:GetMaxPower()
-
-			if currentPower > prevPower then
-				prevPartial = 0
-			end
-
-			prevPower = currentPower
-
-			for i = 1, 6 do
-				local statusBar = self:GetStatusBarAtIndex(i)
-
-				if i == currentPower + 1 and i <= maxPower then
-					statusBar:SetValue(math.max(self:GetPartialPower(), prevPartial))
-					statusBar:SetScript("OnUpdate", OnUpdate)
-				elseif i <= currentPower then
-					statusBar:SetScript("OnUpdate", nil)
-					statusBar:SetValue(1)
-				else
-					statusBar:SetScript("OnUpdate", nil)
-					statusBar:SetValue(0)
-				end
-			end
-
-			self:UpdateBarColors(currentPower)
+			self:UpdatePower()
 		elseif event == "SPELLS_CHANGED" then
 			local nextSpecId = PlayerUtil.GetCurrentSpecID()
 			local specChanged = nextSpecId ~= self.specId
@@ -587,16 +658,9 @@ table.insert(Private.LoginFnQueue, function()
 			end
 		elseif event == "FIRST_FRAME_RENDERED" then
 			parentFrame:HookScript("OnSizeChanged", function()
-				local nextWidth = parentFrame:GetWidth()
-
-
-				if nextWidth == frame:GetWidth() then
-					return
+				if parentFrame:GetWidth() ~= laidOutWidth then
+					frame:Relayout()
 				end
-
-				frame:SetSize(nextWidth, EssencesSaved.Settings.BarHeight - 2)
-
-				frame:Relayout()
 			end)
 
 			self:Relayout()

@@ -50,6 +50,7 @@
 ---@field UpdateBarColors fun(self: EssencesParentFrame, currentPower: number)
 ---@field GetStatusBarAtIndex fun(self: EssencesParentFrame, i: number): EssencesStatusBar
 ---@field Relayout fun(self: EssencesParentFrame)
+---@field UpdatePower fun(self: EssencesParentFrame)
 ---@field UpdateEssenceBurst fun(self: EssencesParentFrame)
 ---@field OnEvent fun(self: EssencesParentFrame, event: WowEvent, ...)
 ---@field GetRechargeRate fun(self: EssencesParentFrame): number
